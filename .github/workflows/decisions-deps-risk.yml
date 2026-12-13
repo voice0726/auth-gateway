@@ -1,0 +1,53 @@
+name: Decisions deps-risk
+run-name: decision/deps-risk ${{ github.event.workflow_run.head_sha }}
+
+# Decisions の pull_request run が残した判定対象を受け取り、decision/deps-risk の check を PR の head に付ける。
+# workflow_run は既定ブランチの定義で動くので、pull_request_target を使わずに secret と checks: write を使える。
+# PR 側のコードは checkout も実行もしない。artifact は PR 側から書き換えられる入力として、判定スクリプトが照合する。
+on:
+  workflow_run:
+    workflows: [Decisions]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  deps-risk:
+    name: decision/deps-risk
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: decisions-deps-risk-${{ github.event.workflow_run.head_sha }}
+      cancel-in-progress: true
+    permissions:
+      actions: read
+      checks: write
+      contents: read
+      pull-requests: read
+    steps:
+      - id: request
+        name: 前段の artifact を取り出す
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/artifacts" --jq '[.artifacts[] | select(.name == "deps-risk-request" and (.expired | not))] | length')
+          if [ "$count" = '0' ]; then
+            echo '::notice::判定対象の artifact が無いため判定しません'
+            exit 0
+          fi
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --name deps-risk-request --dir "$RUNNER_TEMP/deps-risk-request"
+          echo "path=$RUNNER_TEMP/deps-risk-request/request.json" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+      - if: steps.request.outputs.path != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: .github/scripts/decisions
+      - if: steps.request.outputs.path != ''
+        run: node .github/scripts/decisions/run.mjs deps-risk
+        env:
+          DEPS_RISK_REQUEST: ${{ steps.request.outputs.path }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
