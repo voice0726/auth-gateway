@@ -71,7 +71,7 @@ jobs:
           PROMPT_B64: ${{ needs.prepare.outputs.prompt_b64 }}
       - id: agent
         continue-on-error: true
-        uses: pullfrog/pullfrog@35514cbaca5cde5e2e5d54a85b423a6b234fa621
+        uses: pullfrog/pullfrog@0edc85e4f2a15dc8a7ef5c09f52771821b6f9745
         with:
           prompt_file: ${{ steps.prompt.outputs.path }}
           timeout: 75m
